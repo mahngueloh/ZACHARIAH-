@@ -4,7 +4,7 @@
   "description": "MAHNGUELOH MD SESSION - standalone WhatsApp pairing page that generates a portable session ID",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node scripts/prepare-pairing.js && node server.js"
   },
   "engines": {
     "node": ">=18"
