@@ -97,6 +97,12 @@ app.post("/api/pair", async (req, res) => {
         }
 
         const needsPairing = !state.creds.registered;
+        // A new socket means any earlier code belongs to a dead connection and WhatsApp will call it
+        // invalid. Drop it so a fresh one is requested and shown.
+        if (needsPairing && job.code) {
+            job.code = null;
+            job.status = "starting";
+        }
 
         socket = makeWASocket({
             version,
