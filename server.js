@@ -97,12 +97,6 @@ app.post("/api/pair", async (req, res) => {
         }
 
         const needsPairing = !state.creds.registered;
-        // A new socket means any earlier code belongs to a dead connection and WhatsApp will call it
-        // invalid. Drop it so a fresh one is requested and shown.
-        if (needsPairing && job.code) {
-            job.code = null;
-            job.status = "starting";
-        }
 
         socket = makeWASocket({
             version,
@@ -262,6 +256,16 @@ app.post("/api/pair", async (req, res) => {
                     j.status = "error";
                     j.error = "Device was logged out during pairing. Please try again.";
                     console.log(`[${jobId}] Logged out during pairing`);
+                    cleanupJob(jobId, authDir, 120000);
+                    return;
+                }
+
+                // Once a code is on screen, reconnecting would silently invalidate it (and used to
+                // spawn a new code every second). Only reconnect if pairing actually succeeded
+                // (WhatsApp then asks for a restart, code 515); otherwise report the real reason.
+                if (needsPairing && j.code && !state.creds.registered) {
+                    j.status = "error";
+                    j.error = `Connection to WhatsApp dropped before the code was entered (code ${statusCode || "?"}). Please request a new code. Events: ` + (j.trace || []).slice(-4).join(" | ");
                     cleanupJob(jobId, authDir, 120000);
                     return;
                 }
