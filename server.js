@@ -9,8 +9,8 @@ const {
     fetchLatestBaileysVersion,
     Browsers,
     DisconnectReason,
-    delay,
-} = require("@whiskeysockets/baileys");
+} = require("@neoxr/baileys");
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const { encodeSessionPersistent, lookupShortSession, LEGACY_PREFIX } = require("./sessionCodec");
 
