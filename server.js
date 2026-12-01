@@ -119,33 +119,63 @@ app.post("/api/pair", async (req, res) => {
         socket.ev.on("creds.update", saveCreds);
 
         let pairingRequested = false;
+        const note = (m) => {
+            const jx = jobs.get(jobId);
+            if (!jx) return;
+            (jx.trace = jx.trace || []).push(new Date().toISOString().slice(11, 19) + " " + m);
+            if (jx.trace.length > 25) jx.trace.shift();
+            console.log(`[${jobId}] ${m}`);
+        };
+        note(`socket created (needsPairing=${needsPairing}, wa version ${version.join(".")})`);
+
+        // Ask WhatsApp for the code. Called from the "qr" event, and again from a timer in case the
+        // qr event never fires (some Baileys/WhatsApp combinations only open the socket silently).
+        async function requestCode(reason) {
+            const j = jobs.get(jobId);
+            if (!j || !needsPairing || pairingRequested || j.code) return;
+            pairingRequested = true;
+            note(`requesting pairing code (${reason})`);
+            for (let attempt = 1; attempt <= 3; attempt++) {
+                try {
+                    const code = await socket.requestPairingCode(number);
+                    j.status = "code_ready";
+                    j.code = code?.replace(/\W/g, "").match(/.{1,4}/g)?.join("-") || code;
+                    note("pairing code ready");
+                    return;
+                } catch (e) {
+                    note(`code request attempt ${attempt} failed: ${e.message} ${e.output?.statusCode || ""}`);
+                    if (attempt === 3) {
+                        j.status = "error";
+                        j.error = "WhatsApp refused the pairing code request: " + e.message + " — events: " + (j.trace || []).slice(-4).join(" | ");
+                        cleanupJob(jobId, authDir, 120000);
+                        return;
+                    }
+                    await delay(4000);
+                }
+            }
+        }
+
+        // Fallback if no "qr" event shows up.
+        setTimeout(() => requestCode("timer fallback"), 7000);
+        // Watchdog: never hang silently — turn "nothing happened" into a readable error.
+        setTimeout(() => {
+            const j = jobs.get(jobId);
+            if (j && !j.code && j.status !== "linked" && j.status !== "error") {
+                j.status = "error";
+                j.error = "No pairing code came back from WhatsApp in 60s. Events: " + ((j.trace || []).slice(-5).join(" | ") || "none");
+                try { socket && socket.end(undefined); } catch {}
+                cleanupJob(jobId, authDir, 120000);
+            }
+        }, 60_000).unref?.();
 
         socket.ev.on("connection.update", async (update) => {
             const { connection, lastDisconnect, qr } = update;
             const j = jobs.get(jobId);
             if (!j) return;
+            if (connection) note(`connection=${connection}${lastDisconnect?.error ? " err=" + (lastDisconnect.error.output?.statusCode || "") + " " + lastDisconnect.error.message : ""}`);
+            if (qr) note("qr event");
 
-            if (qr && needsPairing && !pairingRequested && !j.code) {
-                pairingRequested = true;
-                for (let attempt = 1; attempt <= 3; attempt++) {
-                    try {
-                        const code = await socket.requestPairingCode(number);
-                        j.status = "code_ready";
-                        j.code = code?.replace(/\W/g, "").match(/.{1,4}/g)?.join("-") || code;
-                        console.log(`[${jobId}] Pairing code ready: ${j.code}`);
-                        break;
-                    } catch (e) {
-                        if (attempt === 3) {
-                            j.status = "error";
-                            j.error = "Failed to request pairing code: " + e.message;
-                            console.error(`[${jobId}] Code request failed:`, e.message, e.output?.statusCode || "");
-                            cleanupJob(jobId, authDir, 120000);
-                            return;
-                        }
-                        await delay(5000);
-                    }
-                }
-            }
+            if (qr && needsPairing) await requestCode("qr event");
 
             if (connection === "open") {
                 try {
