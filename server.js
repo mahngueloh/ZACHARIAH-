@@ -85,16 +85,18 @@ app.post("/api/pair", async (req, res) => {
         const { state, saveCreds } = await useMultiFileAuthState(authDir);
         const logger = pino({ level: "silent" });
 
-        let version;
+        // 405 "Connection Failure" = WhatsApp rejecting a stale protocol version. Never go below
+        // a known-good baseline (same one the bot uses), even if the fetch returns an old value.
+        const BASELINE_VERSION = [2, 3000, 1042466098];
+        const cmp = (x, y) => (x[0] - y[0]) || (x[1] - y[1]) || (x[2] - y[2]);
+        let version = BASELINE_VERSION;
         try {
             const v = await Promise.race([
                 fetchLatestBaileysVersion(),
                 new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 8000)),
             ]);
-            version = v.version;
-        } catch {
-            version = [2, 3000, 1015920675];
-        }
+            if (cmp(v.version, BASELINE_VERSION) >= 0) version = v.version;
+        } catch {}
 
         const needsPairing = !state.creds.registered;
 
