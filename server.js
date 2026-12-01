@@ -128,7 +128,8 @@ app.post("/api/pair", async (req, res) => {
             if (jx.trace.length > 25) jx.trace.shift();
             console.log(`[${jobId}] ${m}`);
         };
-        note(`socket created (needsPairing=${needsPairing}, wa version ${version.join(".")})`);
+        let libv = "?"; try { libv = require("@neoxr/baileys/package.json").version; } catch {}
+        note(`socket created (lib neoxr ${libv}, wa ${version.join(".")}, node ${process.version})`);
 
         // Ask WhatsApp for the code. Called from the "qr" event, and again from a timer in case the
         // qr event never fires (some Baileys/WhatsApp combinations only open the socket silently).
@@ -267,7 +268,7 @@ app.post("/api/pair", async (req, res) => {
                 // (WhatsApp then asks for a restart, code 515); otherwise report the real reason.
                 if (needsPairing && j.code && !state.creds.registered) {
                     j.status = "error";
-                    j.error = `Connection to WhatsApp dropped before the code was entered (code ${statusCode || "?"}). Please request a new code. Events: ` + (j.trace || []).slice(-4).join(" | ");
+                    j.error = `Connection to WhatsApp dropped before the code was entered (code ${statusCode || "?"}). Events: ` + (j.trace || []).slice(-4).join(" | ");
                     cleanupJob(jobId, authDir, 120000);
                     return;
                 }
