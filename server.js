@@ -28,9 +28,12 @@ app.use(express.static(path.join(__dirname, "public")));
 
 const jobs = new Map();
 
-function cleanupJob(jobId, authDir) {
-    jobs.delete(jobId);
+// keepMs > 0: wipe the auth files now but keep the job record for a while, so the page's next
+// status poll can show the REAL error instead of a misleading "Job not found or expired".
+function cleanupJob(jobId, authDir, keepMs = 0) {
     fs.rm(authDir, { recursive: true, force: true }, () => {});
+    if (keepMs > 0) setTimeout(() => jobs.delete(jobId), keepMs).unref?.();
+    else jobs.delete(jobId);
 }
 
 app.get("/api/site-name", (req, res) => {
@@ -135,8 +138,8 @@ app.post("/api/pair", async (req, res) => {
                         if (attempt === 3) {
                             j.status = "error";
                             j.error = "Failed to request pairing code: " + e.message;
-                            console.error(`[${jobId}] Code request failed:`, e.message);
-                            cleanupJob(jobId, authDir);
+                            console.error(`[${jobId}] Code request failed:`, e.message, e.output?.statusCode || "");
+                            cleanupJob(jobId, authDir, 120000);
                             return;
                         }
                         await delay(5000);
@@ -223,7 +226,7 @@ app.post("/api/pair", async (req, res) => {
                     j.status = "error";
                     j.error = "Device was logged out during pairing. Please try again.";
                     console.log(`[${jobId}] Logged out during pairing`);
-                    cleanupJob(jobId, authDir);
+                    cleanupJob(jobId, authDir, 120000);
                     return;
                 }
 
@@ -234,7 +237,7 @@ app.post("/api/pair", async (req, res) => {
                     j.status = "error";
                     j.error = "Could not complete pairing after several attempts. Please try again.";
                     console.error(`[${jobId}] Max retries exceeded`);
-                    cleanupJob(jobId, authDir);
+                    cleanupJob(jobId, authDir, 120000);
                     return;
                 }
 
@@ -260,7 +263,7 @@ app.post("/api/pair", async (req, res) => {
             job.error = e.message;
         }
         console.error(`[${jobId}] Pairing error:`, e.message);
-        fs.rm(authDir, { recursive: true, force: true }, () => {});
+        cleanupJob(jobId, authDir, 120000);
     }
 });
 
