@@ -98,7 +98,7 @@ app.post("/api/pair", async (req, res) => {
             if (cmp(v.version, BASELINE_VERSION) >= 0) version = v.version;
         } catch {}
 
-        const needsPairing = !state.creds.registered;
+        const needsPairing = !state.creds.registered && !state.creds.me;
 
         socket = makeWASocket({
             version,
@@ -266,7 +266,7 @@ app.post("/api/pair", async (req, res) => {
                 // Once a code is on screen, reconnecting would silently invalidate it (and used to
                 // spawn a new code every second). Only reconnect if pairing actually succeeded
                 // (WhatsApp then asks for a restart, code 515); otherwise report the real reason.
-                if (needsPairing && j.code && !state.creds.registered) {
+                if (needsPairing && j.code && !state.creds.me && !state.creds.registered && statusCode !== DisconnectReason.restartRequired) {
                     j.status = "error";
                     j.error = `Connection to WhatsApp dropped before the code was entered (code ${statusCode || "?"}). Events: ` + (j.trace || []).slice(-4).join(" | ");
                     cleanupJob(jobId, authDir, 120000);
